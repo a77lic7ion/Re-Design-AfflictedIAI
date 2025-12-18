@@ -477,11 +477,9 @@ html, body {
 }
 
 /* Action Bar and other existing styles below... */
-/* [REST OF PREVIOUS CSS REMAINS FOR LAYOUT COMPATIBILITY] */
-
 .action-bar {
     position: absolute;
-    bottom: 120px; /* Bumped up for the new ref pills */
+    bottom: 120px; 
     display: flex; flex-direction: column; align-items: center; gap: 12px;
     opacity: 0; transform: translateY(20px);
     transition: all 0.4s ease-out 0.2s;
@@ -490,10 +488,18 @@ html, body {
 .action-bar.visible { opacity: 1; transform: translateY(0); }
 .active-prompt-label {
     color: var(--text-secondary); font-size: 0.9rem;
-    background: rgba(0,0,0,0.5); padding: 6px 12px; border-radius: 20px;
-    max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: rgba(0,0,0,0.5); padding: 8px 16px; border-radius: 20px;
+    max-width: 80vw; display: flex; align-items: center; gap: 12px;
     backdrop-filter: blur(8px); pointer-events: auto;
 }
+.source-links {
+    display: flex; gap: 8px; border-left: 1px solid rgba(255,255,255,0.1); padding-left: 12px;
+}
+.source-links a {
+    color: #ff3366; font-size: 0.8rem; transition: transform 0.2s;
+}
+.source-links a:hover { transform: scale(1.2); }
+
 .action-buttons { display: flex; gap: 12px; pointer-events: auto; }
 .action-buttons button {
     background: var(--input-bg);
@@ -528,7 +534,6 @@ html, body {
     100% { opacity: 0.7; transform: translateY(0); filter: blur(0); }
 }
 
-/* Nav Handles, Drawers, etc. from previous code are kept... */
 .nav-handle {
     position: absolute; top: 50%; transform: translateY(-50%);
     background: transparent; border: none; color: var(--text-secondary);

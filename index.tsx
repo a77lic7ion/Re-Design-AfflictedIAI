@@ -11,7 +11,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import JSZip from 'jszip';
 
-import { Artifact, Session, ComponentVariation } from './types';
+import { Artifact, Session, ComponentVariation, GroundingSource } from './types';
 import { INITIAL_PLACEHOLDERS } from './constants';
 import { generateId } from './utils';
 
@@ -62,7 +62,6 @@ function App() {
       inputRef.current?.focus();
   }, []);
 
-  // Fix for mobile: reset scroll when focusing an item to prevent "overscroll" state
   useEffect(() => {
     if (focusedArtifactIndex !== null && window.innerWidth <= 1024) {
         if (gridScrollRef.current) {
@@ -72,7 +71,6 @@ function App() {
     }
   }, [focusedArtifactIndex]);
 
-  // Cycle placeholders
   useEffect(() => {
       const interval = setInterval(() => {
           setPlaceholderIndex(prev => (prev + 1) % placeholders.length);
@@ -80,7 +78,6 @@ function App() {
       return () => clearInterval(interval);
   }, [placeholders.length]);
 
-  // Dynamic placeholder generation on load
   useEffect(() => {
       const fetchDynamicPlaceholders = async () => {
           try {
@@ -182,21 +179,7 @@ function App() {
 You are a master UI/UX designer. Generate 3 RADICAL CONCEPTUAL VARIATIONS of: "${currentSession.prompt}".
 
 **STRICT IP SAFEGUARD:**
-No names of artists. 
-Instead, describe the *Physicality* and *Material Logic* of the UI.
-
-**CREATIVE GUIDANCE (Use these as EXAMPLES of how to describe style, but INVENT YOUR OWN):**
-1. Example: "Asymmetrical Primary Grid" (Heavy black strokes, rectilinear structure, flat primary pigments, high-contrast white space).
-2. Example: "Suspended Kinetic Mobile" (Delicate wire-thin connections, floating organic primary shapes, slow-motion balance, white-void background).
-3. Example: "Grainy Risograph Press" (Overprinted translucent inks, dithered grain textures, monochromatic color depth, raw paper substrate).
-4. Example: "Volumetric Spectral Fluid" (Generative morphing gradients, soft-focus diffusion, bioluminescent light sources, spectral chromatic aberration).
-
-**YOUR TASK:**
-For EACH variation:
-- Invent a unique design persona name based on a NEW physical metaphor.
-- Rewrite the prompt to fully adopt that metaphor's visual language.
-- Generate high-fidelity HTML/CSS.
-
+No names of artists. Instead, describe the *Physicality* and *Material Logic* of the UI.
 Required JSON Output Format (stream ONE object per line):
 \`{ "name": "Persona Name", "html": "..." }\`
         `.trim();
@@ -246,9 +229,8 @@ Required JSON Output Format (stream ONE object per line):
     const artifact = currentSession.artifacts[focusedArtifactIndex];
 
     const zip = new JSZip();
-    const folderName = `${artifact.styleName.replace(/\s+/g, '-').toLowerCase()}-flash-ui`;
+    const folderName = `${artifact.styleName.replace(/\s+/g, '-').toLowerCase()}-bommshakala`;
     
-    // Construct a full HTML file if the artifact is just a snippet
     let fullHtml = artifact.html;
     if (!fullHtml.includes('<html')) {
         fullHtml = `<!DOCTYPE html>
@@ -258,7 +240,7 @@ Required JSON Output Format (stream ONE object per line):
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${artifact.styleName} - BOMMSHAKALA!! AI</title>
     <style>
-        body { margin: 0; padding: 20px; font-family: sans-serif; background: #f4f4f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        body { margin: 0; padding: 20px; font-family: sans-serif; background: #09090b; color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
     </style>
 </head>
 <body>
@@ -287,6 +269,11 @@ Required JSON Output Format (stream ONE object per line):
     
     if (!trimmedInput && !refImage && !refUrl) return;
     if (isLoading) return;
+
+    // Capture state for the generation closure
+    const currentRefUrl = refUrl;
+    const currentRefImage = refImage;
+
     if (!manualPrompt) {
         setInputValue('');
         setRefUrl('');
@@ -323,25 +310,35 @@ Required JSON Output Format (stream ONE object per line):
 
         const stylePrompt = `
 Generate 3 distinct, highly evocative design directions for: "${trimmedInput}".
-${refUrl ? `REFERENCE URL: ${refUrl}. Try to analyze and adapt its vibe.` : ''}
-${refImage ? `A reference image has been provided. Reproduce its core aesthetic and layout logic.` : ''}
+${currentRefUrl ? `CRITICAL: VISIT AND ANALYZE THE STYLE OF THIS SITE: ${currentRefUrl}. Extract its exact visual language (colors, grid logic, typography pair, button styling, hover states).` : ''}
+${currentRefImage ? `A reference image has been provided. Reproduce its core aesthetic and layout logic.` : ''}
 
 **STRICT IP SAFEGUARD:**
 Never use artist or brand names. Use physical and material metaphors.
-
-**GOAL:**
-Return ONLY a raw JSON array of 3 *NEW*, creative names for these directions based on the user's intent and any provided visual/link references.
+Return ONLY a raw JSON array of 3 creative names for these directions.
         `.trim();
 
         const styleParts: any[] = [{ text: stylePrompt }];
-        if (refImage) {
-            styleParts.push({ inlineData: { data: refImage.data, mimeType: refImage.mimeType } });
+        if (currentRefImage) {
+            styleParts.push({ inlineData: { data: currentRefImage.data, mimeType: currentRefImage.mimeType } });
+        }
+
+        const styleConfig: any = {};
+        if (currentRefUrl) {
+            styleConfig.tools = [{ googleSearch: {} }];
         }
 
         const styleResponse = await ai.models.generateContent({
             model: 'gemini-3-flash-preview',
-            contents: { role: 'user', parts: styleParts }
+            contents: { role: 'user', parts: styleParts },
+            config: styleConfig
         });
+
+        // Extract grounding if search was used
+        const grounding = styleResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const sources: GroundingSource[] = grounding
+            .filter((c: any) => c.web)
+            .map((c: any) => ({ uri: c.web.uri, title: c.web.title }));
 
         let generatedStyles: string[] = [];
         const styleText = styleResponse.text || '[]';
@@ -351,16 +348,12 @@ Return ONLY a raw JSON array of 3 *NEW*, creative names for these directions bas
             try {
                 generatedStyles = JSON.parse(jsonMatch[0]);
             } catch (e) {
-                console.warn("Failed to parse styles, using fallbacks");
+                console.warn("Failed to parse styles");
             }
         }
 
         if (!generatedStyles || generatedStyles.length < 3) {
-            generatedStyles = [
-                "Primary Pigment Gridwork",
-                "Tactile Risograph Layering",
-                "Kinetic Silhouette Balance"
-            ];
+            generatedStyles = ["Style Direction 1", "Style Direction 2", "Style Direction 3"];
         }
         
         generatedStyles = generatedStyles.slice(0, 3);
@@ -369,9 +362,11 @@ Return ONLY a raw JSON array of 3 *NEW*, creative names for these directions bas
             if (s.id !== sessionId) return s;
             return {
                 ...s,
+                groundingSources: sources,
                 artifacts: s.artifacts.map((art, i) => ({
                     ...art,
-                    styleName: generatedStyles[i]
+                    styleName: generatedStyles[i],
+                    groundingSources: sources
                 }))
             };
         }));
@@ -380,28 +375,30 @@ Return ONLY a raw JSON array of 3 *NEW*, creative names for these directions bas
             try {
                 const prompt = `
 You are BOMMSHAKALA!! AI. Create a stunning, high-fidelity UI component for: "${trimmedInput}".
+DIRECTION: ${styleInstruction}
 
-**CONCEPTUAL DIRECTION: ${styleInstruction}**
-${refUrl ? `CLONE STYLE FROM URL: ${refUrl}` : ''}
-${refImage ? `CLONE STYLE FROM PROVIDED IMAGE. Pay close attention to colors, spacing, and layout patterns.` : ''}
+${currentRefUrl ? `EXACT REPLICATION MISSION: Use Google Search to analyze the layout and style of ${currentRefUrl}. Reproduce its exact aesthetic system in this component.` : ''}
+${currentRefImage ? `CLONE STYLE FROM PROVIDED IMAGE. Mirror the layout, spacing, and color harmonies exactly.` : ''}
 
-**VISUAL EXECUTION RULES:**
-1. **Materiality**: Use the specified metaphor or reference to drive every CSS choice.
-2. **Typography**: Pair professional web fonts. 
-3. **Reference Fidelity**: If a reference (URL/Image) is provided, prioritize reproducing that SPECIFIC style and layout while adding the user's extra requested features.
-4. **IP SAFEGUARD**: No artist names.
-
-Return ONLY RAW HTML. No markdown fences.
+**VISUAL EXECUTION:**
+1. If a reference (URL/Image) is provided, CLONE ITS VIBE while implementing the user's specific component request.
+2. Return ONLY RAW HTML. No markdown fences.
           `.trim();
           
                 const parts: any[] = [{ text: prompt }];
-                if (refImage) {
-                    parts.push({ inlineData: { data: refImage.data, mimeType: refImage.mimeType } });
+                if (currentRefImage) {
+                    parts.push({ inlineData: { data: currentRefImage.data, mimeType: currentRefImage.mimeType } });
+                }
+
+                const config: any = {};
+                if (currentRefUrl) {
+                    config.tools = [{ googleSearch: {} }];
                 }
 
                 const responseStream = await ai.models.generateContentStream({
                     model: 'gemini-3-flash-preview',
                     contents: [{ parts: parts, role: "user" }],
+                    config: config
                 });
 
                 let accumulatedHtml = '';
@@ -450,7 +447,7 @@ Return ONLY RAW HTML. No markdown fences.
         await Promise.all(placeholderArtifacts.map((art, i) => generateArtifact(art, generatedStyles[i])));
 
     } catch (e) {
-        console.error("Fatal error in generation process", e);
+        console.error("Fatal error", e);
     } finally {
         setIsLoading(false);
         setTimeout(() => inputRef.current?.focus(), 100);
@@ -489,8 +486,6 @@ Return ONLY RAW HTML. No markdown fences.
       }
   }, [currentSessionIndex, focusedArtifactIndex]);
 
-  const isLoadingDrawer = isLoading && drawerState.mode === 'variations' && componentVariations.length === 0;
-
   const hasStarted = sessions.length > 0 || isLoading;
   const currentSession = sessions[currentSessionIndex];
 
@@ -518,7 +513,7 @@ Return ONLY RAW HTML. No markdown fences.
             onClose={() => setDrawerState(s => ({...s, isOpen: false}))} 
             title={drawerState.title}
         >
-            {isLoadingDrawer && (
+            {isLoading && drawerState.mode === 'variations' && componentVariations.length === 0 && (
                  <div className="loading-state">
                      <ThinkingIcon /> 
                      Designing variations...
@@ -604,6 +599,15 @@ Return ONLY RAW HTML. No markdown fences.
             <div className={`action-bar ${focusedArtifactIndex !== null ? 'visible' : ''}`}>
                  <div className="active-prompt-label">
                     {currentSession?.prompt}
+                    {currentSession?.groundingSources && currentSession.groundingSources.length > 0 && (
+                        <div className="source-links">
+                            {currentSession.groundingSources.map((s, i) => (
+                                <a key={i} href={s.uri} target="_blank" rel="noreferrer" title={s.title}>
+                                    <LinkIcon />
+                                </a>
+                            ))}
+                        </div>
+                    )}
                  </div>
                  <div className="action-buttons">
                     <button onClick={() => setFocusedArtifactIndex(null)}>
@@ -664,6 +668,7 @@ Return ONLY RAW HTML. No markdown fences.
                                     placeholder="Paste reference URL..."
                                     value={refUrl}
                                     onChange={(e) => setRefUrl(e.target.value)}
+                                    onBlur={() => !refUrl && setShowUrlInput(false)}
                                     autoFocus
                                 />
                             ) : (
